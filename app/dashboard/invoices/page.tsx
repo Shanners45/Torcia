@@ -1,14 +1,21 @@
 "use client"
 
+import { formatMoney } from "@/lib/utils"
+import { activeLocale, currencyLabel } from "@/lib/locale"
 import { useState, useEffect } from "react"
 import { FileText, Plus, Loader2, Search, Trash2, Download, Send, CreditCard } from "lucide-react"
+import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { useMerchant } from "@/lib/merchant-context"
+import { PageHeaderSkeleton, StatCardsSkeleton, TableSkeleton } from "@/components/dashboard/skeletons"
+import { Pager, PAGE_SIZE, pageRange } from "@/components/dashboard/pager"
 
 export default function InvoicesPage() {
   const supabase = createClient()
   const { merchant } = useMerchant()
   const [invoices, setInvoices] = useState<any[]>([])
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
   const [contacts, setContacts] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -24,20 +31,18 @@ export default function InvoicesPage() {
   })
 
   useEffect(() => {
-    if (merchant) {
-      fetchData()
-    }
-  }, [merchant])
+    if (merchant) fetchData()
+  }, [merchant, page]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // One page of invoices at a time; the client picker loads names only.
   const fetchData = async () => {
+    const [from, to] = pageRange(page)
     const [invRes, conRes] = await Promise.all([
-      supabase.from("invoices").select("*, contacts(name, phone)").eq("merchant_id", merchant?.id).order("created_at", { ascending: false }),
-      supabase.from("contacts").select("*").eq("merchant_id", merchant?.id).order("name", { ascending: true })
+      supabase.from("invoices").select("*, contacts(name, phone)", { count: "exact" }).eq("merchant_id", merchant?.id).order("created_at", { ascending: false }).range(from, to),
+      contacts.length ? Promise.resolve({ data: null }) : supabase.from("contacts").select("id, name, phone").eq("merchant_id", merchant?.id).order("name", { ascending: true }).limit(500),
     ])
-    
-    if (invRes.data) setInvoices(invRes.data)
+    if (invRes.data) { setInvoices(invRes.data); setTotal(invRes.count || 0) }
     if (conRes.data) setContacts(conRes.data)
-    
     setLoading(false)
   }
 
@@ -71,6 +76,7 @@ export default function InvoicesPage() {
           tax_rate: newInvoice.tax_rate,
           tax_amount,
           total,
+          currency: activeLocale().currency,
           due_date: newInvoice.due_date || null,
           notes: newInvoice.notes
         })
@@ -91,40 +97,43 @@ export default function InvoicesPage() {
         setNewInvoice({ contact_id: "", due_date: "", notes: "", items: [{ description: "", quantity: 1, rate: 0 }], tax_rate: 0 })
         await fetchData()
       } else {
-        alert("Invoice created, but PDF generation failed.")
+        toast.warning("Invoice created, but the PDF couldn't be generated. Try again from the list.")
       }
     } catch (e: any) {
       console.error(e)
-      alert("Failed to create invoice: " + e.message)
+      toast.error("Couldn't create the invoice. Please try again.")
     } finally {
       setSaving(false)
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure?")) return
-    await supabase.from("invoices").delete().eq("id", id)
+  // Issued invoices are never deleted (accounting/audit trail): drafts can be deleted, others are voided.
+  const [confirmInv, setConfirmInv] = useState<any>(null)
+  const handleDelete = async (inv: any) => {
+    setConfirmInv(null)
+    const isDraft = inv.status === "draft"
+    const { error } = isDraft
+      ? await supabase.from("invoices").delete().eq("id", inv.id)
+      : await supabase.from("invoices").update({ status: "void" }).eq("id", inv.id)
+    if (error) return toast.error("Couldn't update the invoice.")
+    toast.success(isDraft ? "Draft deleted." : `Invoice ${inv.invoice_number} voided.`)
     fetchData()
   }
 
   const handleSendWhatsApp = async (invoice: any) => {
-    if (!invoice.pdf_url) return alert("No PDF URL available to send.")
+    if (!invoice.pdf_url) return toast.error("This invoice has no PDF yet.")
     // We would trigger a WhatsApp message API here. 
     // For now, just alert or open WhatsApp Web.
-    const text = `Hi ${invoice.contacts?.name || ''}, here is your invoice #${invoice.invoice_number} for ${invoice.currency} ${invoice.total}. You can view and download it here: ${invoice.pdf_url}`
+    const text = `Hi ${invoice.contacts?.name || ''}, here is your invoice #${invoice.invoice_number} for ${formatMoney(invoice.total, invoice.currency || undefined)}. You can view and download it here: ${invoice.pdf_url}`
     window.open(`https://wa.me/${invoice.contacts?.phone}?text=${encodeURIComponent(text)}`, '_blank')
   }
 
   if (loading) {
-    return (
-      <div className="flex h-[calc(100vh-7rem)] items-center justify-center">
-        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
-      </div>
-    )
+    return <div className="space-y-6"><PageHeaderSkeleton /><StatCardsSkeleton count={3} /><TableSkeleton rows={6} cols={5} /></div>
   }
 
   return (
-    <div className="max-w-6xl mx-auto pb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
+    <div className="max-w-6xl mx-auto pb-12">
       <div className="flex items-center justify-between mb-10">
         <div>
           <h1 className="text-[32px] font-bold text-slate-900 tracking-tight">Invoices</h1>
@@ -174,7 +183,7 @@ export default function InvoicesPage() {
                       </span>
                     </td>
                     <td className="py-4 px-6">
-                      <span className="text-[14px] font-bold text-slate-900">{inv.currency} {Number(inv.total).toLocaleString()}</span>
+                      <span className="text-[14px] font-bold text-slate-900">{formatMoney(inv.total, inv.currency || undefined)}</span>
                     </td>
                     <td className="py-4 px-6">
                       <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${
@@ -195,7 +204,7 @@ export default function InvoicesPage() {
                             </button>
                           </>
                         )}
-                        <button onClick={() => handleDelete(inv.id)} className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors">
+                        <button onClick={() => setConfirmInv(inv)} disabled={inv.status === "void"} title={inv.status === "draft" ? "Delete draft" : "Void invoice"} aria-label={inv.status === "draft" ? "Delete draft" : "Void invoice"} className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30">
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
@@ -206,10 +215,24 @@ export default function InvoicesPage() {
             </table>
           </div>
         )}
+        <Pager page={page} total={total} pageSize={PAGE_SIZE} onPage={setPage} />
       </div>
 
+      {confirmInv && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[2px]" onClick={() => setConfirmInv(null)}>
+          <div className="page-enter w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-[16px] font-bold text-slate-900">{confirmInv.status === "draft" ? "Delete this draft?" : `Void invoice ${confirmInv.invoice_number}?`}</h3>
+            <p className="mt-2 text-[13px] text-slate-500">{confirmInv.status === "draft" ? "The draft will be removed." : "It stays in your records marked as void and can no longer be paid. Issued invoices are never deleted."}</p>
+            <div className="mt-6 flex gap-3">
+              <button onClick={() => setConfirmInv(null)} className="flex-1 rounded-xl bg-slate-100 py-2.5 text-[13px] font-bold text-slate-600 hover:bg-slate-200">Cancel</button>
+              <button onClick={() => handleDelete(confirmInv)} className="flex-1 rounded-xl bg-rose-500 py-2.5 text-[13px] font-bold text-white hover:bg-rose-600">{confirmInv.status === "draft" ? "Delete" : "Void"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm" onClick={() => setShowModal(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px]" onClick={() => setShowModal(false)}>
           <div className="w-[800px] max-h-[90vh] flex flex-col bg-white rounded-[24px] shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-slate-100" onClick={(e) => e.stopPropagation()}>
             <div className="p-6 border-b border-slate-100 flex justify-between items-center shrink-0">
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -256,7 +279,7 @@ export default function InvoicesPage() {
                   <div className="flex gap-3 text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2">
                     <div className="flex-1">Description</div>
                     <div className="w-24">Qty</div>
-                    <div className="w-32">Rate (NPR)</div>
+                    <div className="w-32">Rate ({currencyLabel()})</div>
                     <div className="w-10"></div>
                   </div>
                   
@@ -333,7 +356,7 @@ export default function InvoicesPage() {
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-3">
                   <div className="flex justify-between text-[13px]">
                     <span className="text-slate-500">Subtotal</span>
-                    <span className="font-bold">Rs. {newInvoice.items.reduce((s, i) => s + (i.quantity * i.rate), 0).toLocaleString()}</span>
+                    <span className="font-bold">{formatMoney(newInvoice.items.reduce((s, i) => s + (i.quantity * i.rate), 0))}</span>
                   </div>
                   <div className="flex justify-between items-center text-[13px]">
                     <span className="text-slate-500">Tax (%)</span>
@@ -347,9 +370,7 @@ export default function InvoicesPage() {
                   <div className="pt-3 border-t border-slate-200 flex justify-between items-center">
                     <span className="font-bold text-slate-900 text-[14px]">Total</span>
                     <span className="font-bold text-[#6366F1] text-[18px]">
-                      Rs. {(
-                        newInvoice.items.reduce((s, i) => s + (i.quantity * i.rate), 0) * (1 + newInvoice.tax_rate / 100)
-                      ).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {formatMoney(newInvoice.items.reduce((s, i) => s + (i.quantity * i.rate), 0) * (1 + newInvoice.tax_rate / 100))}
                     </span>
                   </div>
                 </div>

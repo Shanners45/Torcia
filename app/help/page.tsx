@@ -2,6 +2,7 @@ import { Header } from "@/components/landing/header"
 import { Footer } from "@/components/landing/footer"
 import { Search, Video, Cloud, Users, ShieldAlert, ArrowLeft } from "lucide-react"
 import Link from "next/link"
+import { HelpFaq } from "@/components/landing/page-content"
 
 export default function HelpCenter() {
   return (
@@ -91,6 +92,8 @@ export default function HelpCenter() {
           </div>
         </div>
       </div>
+
+      <HelpFaq />
 
       {/* Still Having Trouble Section */}
       <div className="max-w-4xl mx-auto px-4 w-full mb-32 relative z-10">

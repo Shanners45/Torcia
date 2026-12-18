@@ -1,0 +1,19 @@
+# Torcia payment proxy on Render (same pattern as Byiora).
+# Only the proxy is deployed here; the Next.js app and workers run on Railway/Vercel.
+services:
+  - type: web
+    name: torcia-payment-proxy
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: "echo 'Proxy only: no build step'"
+    startCommand: "node server.js"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: INTERNAL_API_SECRET   # must equal the web app's INTERNAL_API_SECRET
+        sync: false
+      - key: NEXT_PUBLIC_SITE_URL  # where Fonepay realtime events are forwarded, e.g. https://torcia.tech
+        sync: false

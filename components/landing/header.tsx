@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { Menu, X, ChevronDown, MessageSquare, ShieldCheck, Zap, Video, Cloud, ShieldAlert, HelpCircle, Wallet, Megaphone } from "lucide-react"
+import { Menu, X, ChevronDown, MessageSquare, ShieldCheck, Zap, ShieldAlert, HelpCircle, Wallet, Megaphone } from "lucide-react"
 
 export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
@@ -21,7 +21,7 @@ export function Header() {
             </Link>
 
             {/* Desktop Navigation */}
-            <div className="hidden md:flex items-center gap-8">
+            <div className="hidden lg:flex items-center gap-8">
               {/* Solutions Dropdown */}
               <div className="relative group">
                 <button className="flex items-center gap-1 text-sm text-slate-600 font-medium transition-all hover:text-slate-900 py-2">
@@ -31,7 +31,7 @@ export function Header() {
                   <div className="w-64 bg-white/90 backdrop-blur-2xl rounded-2xl p-2 shadow-[0_20px_40px_-15px_rgba(0,0,0,0.1)] border border-white/50 ring-1 ring-black/5">
                     {[
                       { icon: MessageSquare, title: "Omnichannel Inbox", desc: "Manage all chats in one place", color: "text-blue-500", bg: "bg-blue-50", link: "/omnichannel-inbox" },
-                      { icon: Wallet, title: "Automated Payments", desc: "Secure NepalPay checkout", color: "text-emerald-500", bg: "bg-emerald-50", link: "/automated-payment" },
+                      { icon: Wallet, title: "Automated Payments", desc: "QR payments confirmed for you", color: "text-emerald-500", bg: "bg-emerald-50", link: "/automated-payment" },
                       { icon: Megaphone, title: "Broadcast Marketing", desc: "Send WhatsApp blasts", color: "text-purple-500", bg: "bg-purple-50", link: "/broadcast-marketing" },
                     ].map((item, i) => (
                       <Link key={i} href={item.link} className="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors">
@@ -67,8 +67,6 @@ export function Header() {
                   <div className="w-56 bg-white/90 backdrop-blur-2xl rounded-2xl p-2 shadow-[0_20px_40px_-15px_rgba(0,0,0,0.1)] border border-white/50 ring-1 ring-black/5">
                     {[
                       { icon: HelpCircle, title: "Help Center", link: "/help", color: "text-slate-500", bg: "bg-slate-100" },
-                      { icon: Video, title: "Video Tutorials", link: "/help", color: "text-purple-500", bg: "bg-purple-100" },
-                      { icon: Cloud, title: "API Docs", link: "/help", color: "text-blue-500", bg: "bg-blue-100" },
                       { icon: ShieldAlert, title: "Report Merchant", link: "/report-merchant", color: "text-rose-500", bg: "bg-rose-100" },
                     ].map((item, i) => (
                       <Link key={i} href={item.link} className="flex items-center gap-3 p-3 rounded-xl hover:bg-slate-50 transition-colors">
@@ -84,7 +82,7 @@ export function Header() {
             </div>
 
             {/* CTA Buttons */}
-            <div className="hidden md:flex items-center gap-4">
+            <div className="hidden lg:flex items-center gap-4">
               <Link
                 href="/auth/login"
                 className="text-sm font-semibold text-slate-600 hover:text-slate-900 transition-colors"
@@ -102,7 +100,7 @@ export function Header() {
             {/* Mobile Menu Button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-slate-600 transition-all hover:text-slate-900 z-50"
+              className="lg:hidden p-2 text-slate-600 transition-all hover:text-slate-900 z-50"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -111,7 +109,7 @@ export function Header() {
 
           {/* Mobile Navigation */}
           {mobileMenuOpen && (
-            <div className="md:hidden mt-4 pt-4 border-t border-slate-100">
+            <div className="lg:hidden mt-4 pt-4 border-t border-slate-100">
               <div className="flex flex-col gap-4 pb-4">
                 <Link href="#features" onClick={() => setMobileMenuOpen(false)} className="text-base text-slate-600 font-medium px-2">Features</Link>
                 <Link href="#torcia-ai" onClick={() => setMobileMenuOpen(false)} className="text-base font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent px-2">Torcia AI</Link>

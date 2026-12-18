@@ -7,9 +7,17 @@ __v0_jsx-dev-runtime.ts
 .vercel/
 
 # Environment variables
+.env
 .env*.local
+!.env.example
 
 # Common ignores
 node_modules
 .next/
 .DS_Store
+*.tsbuildinfo
+.next-build/
+
+# Claude Code local files
+.claude/worktrees/
+.claude/settings.local.json

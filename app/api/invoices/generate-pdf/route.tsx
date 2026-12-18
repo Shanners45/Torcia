@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
 import React from 'react';
 import { renderToStream } from "@react-pdf/renderer";
 import { Document, Page, Text, View, StyleSheet, Image } from "@react-pdf/renderer";
@@ -128,8 +129,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, message: "Missing invoiceId" }, { status: 400 });
     }
 
-    // 1. Fetch Invoice
-    const { data: invoice, error: invoiceErr } = await supabaseAdmin
+    // 1. Fetch Invoice with the user's session so RLS limits it to their own merchant
+    const supabase = await createServerSupabaseClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
+    }
+
+    const { data: invoice, error: invoiceErr } = await supabase
       .from('invoices')
       .select('*, contacts(name, phone)')
       .eq('id', invoiceId)
@@ -156,9 +163,8 @@ export async function POST(req: NextRequest) {
 
     // 4. Ensure bucket exists
     const bucketName = 'invoices';
-    try {
-      await supabaseAdmin.storage.getBucket(bucketName);
-    } catch {
+    const { error: bucketErr } = await supabaseAdmin.storage.getBucket(bucketName);
+    if (bucketErr) {
       await supabaseAdmin.storage.createBucket(bucketName, { public: true });
     }
 

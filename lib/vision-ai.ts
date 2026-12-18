@@ -49,7 +49,7 @@ export async function analyzeImageWithVision(
 
   // Build product catalog context for the AI
   const productList = products.length > 0
-    ? products.map((p) => `- ${p.name} (Rs. ${p.price}) [Tag: #${p.product_tag || "N/A"}] - ${p.description || ""}`).join("\n")
+    ? products.map((p) => `- ${p.name} (price ${p.price}) [Tag: #${p.product_tag || "N/A"}] - ${p.description || ""}`).join("\n")
     : "No products in catalog"
 
   const systemPrompt = `You are a vision-capable product matching AI for a Nepali e-commerce store. 
@@ -136,7 +136,7 @@ Rules:
         parsed = JSON.parse(jsonMatch[0])
       }
     } catch {
-      console.warn("[VISION AI] Could not parse JSON response:", rawContent.substring(0, 200))
+      console.warn("[VISION AI] Could not parse the model response as JSON")
     }
 
     if (parsed) {
