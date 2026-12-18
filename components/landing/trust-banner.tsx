@@ -11,16 +11,16 @@ export function TrustBanner() {
   const duplicatedChannels = [...channels, ...channels, ...channels, ...channels]
 
   return (
-    <section className="py-12 border-t border-slate-100 bg-white overflow-hidden relative">
-      <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-white to-transparent z-10 pointer-events-none" />
-      <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
-      
-      <p className="text-center text-sm font-semibold text-slate-400 uppercase tracking-widest mb-8">
+    <section className="py-10 sm:py-12 border-t border-slate-100 bg-white overflow-hidden relative">
+      <p className="mb-6 px-6 text-center text-xs font-semibold uppercase tracking-widest text-slate-400 sm:mb-8 sm:text-sm">
         Connects with your customer's favorite channels
       </p>
 
-      <div className="flex w-full overflow-hidden">
-        <div className="flex items-center gap-16 min-w-max animate-[scroll_40s_linear_infinite]">
+      {/* Edge fades sit over the scrolling logos only, so the heading is never covered. */}
+      <div className="relative flex w-full overflow-hidden">
+        <div className="absolute left-0 top-0 bottom-0 w-12 sm:w-32 bg-gradient-to-r from-white to-transparent z-10 pointer-events-none" />
+        <div className="absolute right-0 top-0 bottom-0 w-12 sm:w-32 bg-gradient-to-l from-white to-transparent z-10 pointer-events-none" />
+        <div className="flex items-center gap-10 sm:gap-16 min-w-max animate-[scroll_40s_linear_infinite]">
           {duplicatedChannels.map((channel, i) => (
             <div key={i} className="flex items-center gap-3 opacity-60 hover:opacity-100 transition-opacity grayscale hover:grayscale-0">
               <img src={channel.url} alt={channel.name} className="w-10 h-10 object-contain" />

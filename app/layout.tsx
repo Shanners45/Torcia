@@ -9,9 +9,9 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'Torcia – Your AI Shopkeeper for Nepali Businesses',
-  description: 'Unify WhatsApp & Messenger. Let AI answer in Nepanglish, manage stock, and collect payments automatically.',
-  generator: 'v0.app',
+  title: 'Torcia: the AI inbox that answers, sells and gets you paid',
+  description: 'One inbox for WhatsApp, Instagram and Messenger. Torcia AI answers customers from your store details, takes orders, sends a payment QR and confirms the payment.',
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
   icons: {
     icon: [
       {

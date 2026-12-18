@@ -3,6 +3,7 @@ import { Footer } from "@/components/landing/footer"
 import { OrbitalAnimation } from "@/components/landing/orbital-animation"
 import { Wallet, LineChart, Receipt, Check, ShieldCheck, ArrowRight } from "lucide-react"
 import Link from "next/link"
+import { PaymentExtras } from "@/components/landing/page-content"
 
 export default function AutomatedPaymentPage() {
   return (
@@ -43,7 +44,7 @@ export default function AutomatedPaymentPage() {
                   Payments routed directly into your account
                 </h2>
                 <p className="text-slate-600 text-lg mb-8 leading-relaxed">
-                  No more manual reconciliation or chasing customers for payment screenshots. Torcia automates the entire flow, from generating a unique payment link/QR to verifying the transaction.
+                  No more manual reconciliation. Torcia automates the entire flow, from generating a unique payment QR to verifying the payment automatically.
                 </p>
                 
                 <div className="space-y-6">
@@ -123,6 +124,7 @@ export default function AutomatedPaymentPage() {
           </div>
         </div>
 
+        <div className="mt-32"><PaymentExtras /></div>
       </div>
 
       <Footer />

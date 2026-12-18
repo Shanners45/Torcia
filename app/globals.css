@@ -132,3 +132,66 @@
 .animate-\[scroll_40s_linear_infinite\] {
   animation: scroll 40s linear infinite;
 }
+/* ── Dashboard motion ─────────────────────────────────────────────────────── */
+/* Pages don't slide or blur in (loading states use skeletons). Dialogs get a quick fade only;
+   opacity never creates a containing block, so fixed overlays always cover the viewport. */
+@keyframes torcia-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.page-enter { animation: torcia-fade-in 140ms ease-out backwards; }
+.stagger > * { animation: none; }
+.shimmer { position: relative; overflow: hidden; background-color: rgb(241 245 249); }
+.shimmer::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  animation: torcia-shimmer 1.4s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-enter, .stagger > *, .shimmer::after { animation: none !important; }
+}
+
+/* Hide scrollbars on horizontally scrolling rows (tabs, filters) but keep them scrollable. */
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+
+/* ── Auth pages motion (sign-in / sign-up) ────────────────────────────────── */
+@keyframes auth-rise { from { opacity: 0; filter: blur(10px); transform: scale(.985); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes auth-card { from { opacity: 0; filter: blur(14px); transform: scale(.96); } to { opacity: 1; filter: blur(0); transform: none; } }
+@keyframes auth-drift { 0%, 100% { transform: translate(var(--tw-translate-x), var(--tw-translate-y)); } 50% { transform: translate(calc(var(--tw-translate-x) + 40px), calc(var(--tw-translate-y) + 24px)); } }
+@keyframes auth-shake { 10%, 90% { transform: translateX(-1px); } 20%, 80% { transform: translateX(2px); } 30%, 50%, 70% { transform: translateX(-4px); } 40%, 60% { transform: translateX(4px); } }
+.auth-rise { animation: auth-rise .9s cubic-bezier(.16,1,.3,1) backwards; }
+.auth-card { animation: auth-card 1.1s cubic-bezier(.16,1,.3,1) backwards; }
+.auth-blob { animation: auth-drift 16s ease-in-out infinite; }
+.auth-shake { animation: auth-shake .45s cubic-bezier(.36,.07,.19,.97); }
+@media (prefers-reduced-motion: reduce) {
+  .auth-rise, .auth-card, .auth-blob, .auth-shake { animation: none !important; }
+}
+
+/* ── Marketing pages: fade-up on scroll ───────────────────────────────────── */
+.reveal { opacity: 0; filter: blur(14px); transform: scale(.97); transition: opacity .9s cubic-bezier(.16,1,.3,1), filter 1s cubic-bezier(.16,1,.3,1), transform 1.1s cubic-bezier(.16,1,.3,1); transition-delay: var(--reveal-delay, 0ms); will-change: opacity, filter, transform; }
+.reveal[data-in="true"] { opacity: 1; filter: blur(0); transform: none; }
+/* Headings: words come into focus one after another */
+.word-reveal .w { display: inline-block; opacity: 0; filter: blur(10px); transition: opacity .8s cubic-bezier(.16,1,.3,1), filter .9s cubic-bezier(.16,1,.3,1); transition-delay: calc(var(--i) * 55ms + var(--reveal-delay, 0ms)); }
+.word-reveal[data-in="true"] .w { opacity: 1; filter: blur(0); }
+/* In-place swaps (tabs, toggles, notifications): crossfade through blur */
+@keyframes focus-in { from { opacity: 0; filter: blur(12px); transform: scale(.97); } to { opacity: 1; filter: blur(0); transform: none; } }
+.focus-in { animation: focus-in .8s cubic-bezier(.16,1,.3,1) backwards; }
+/* Cursor-following light on cards */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .4s ease;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(99,102,241,.13), transparent 45%); }
+.spotlight:hover::before { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .reveal, .word-reveal .w { opacity: 1; filter: none; transform: none; transition: none; }
+  .focus-in, .journey-bar, .hero-device { animation: none; }
+}
+/* Hero dashboard preview: settles into place with a soft 3D tilt and focus */
+@keyframes hero-device { from { opacity: 0; filter: blur(16px); transform: perspective(1400px) rotateX(14deg) scale(.94); } to { opacity: 1; filter: blur(0); transform: perspective(1400px) rotateX(0) scale(1); } }
+.hero-device { animation: hero-device 1.4s cubic-bezier(.16,1,.3,1) backwards; transform-origin: 50% 0; }
+@keyframes journey-bar { from { transform: scaleY(0); opacity: 0; } to { transform: scaleY(1); opacity: 1; } }
+.journey-bar { animation: journey-bar .9s cubic-bezier(.16,1,.3,1) backwards; }
+@keyframes journey-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .hero-device { animation: none; } }

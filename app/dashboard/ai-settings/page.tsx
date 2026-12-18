@@ -1,312 +1,183 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Bot, Sliders, MessageSquare, Send, Loader2, Sparkles, Save, Wand2, Globe, Eye, Store, MapPin, CreditCard, ListTodo, Clock, Package, RefreshCw, Tag, CheckSquare, Square } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { categoryLabel, merchantTypes, primaryCategory, sellsProducts, sellsServices } from "@/lib/business"
+import { AssistantFields } from "@/components/dashboard/assistant-fields"
+import Link from "next/link"
+import { Bot, Loader2, Save, Globe, Eye, Zap, Power } from "lucide-react"
+import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { useMerchant } from "@/lib/merchant-context"
+import { PageHeaderSkeleton, Bone } from "@/components/dashboard/skeletons"
+import { cn } from "@/lib/utils"
+import { parseStoreProfile, serializeStoreProfile, type StoreProfile } from "@/lib/store-settings"
+
 
 export default function TorciaAIPage() {
-  const supabase = createClient()
-  const { merchant, tier } = useMerchant()
-  const [hours, setHours] = useState("")
-  const [delivery, setDelivery] = useState("")
-  const [payments, setPayments] = useState<string[]>([])
-  const [extra, setExtra] = useState("")
-  
-  const [businessCategory, setBusinessCategory] = useState("")
+  const supabase = useMemo(() => createClient(), [])
+  const { merchant, tier, role } = useMerchant()
+  const [profile, setProfile] = useState<StoreProfile | null>(null)
+  const [initial, setInitial] = useState("")
   const [otherCategory, setOtherCategory] = useState("")
-  const [deliveryTime, setDeliveryTime] = useState("")
-  const [returnPolicy, setReturnPolicy] = useState("")
-  const [codEnabled, setCodEnabled] = useState(false)
-  const [days, setDays] = useState("")
-  const [greeting, setGreeting] = useState("Namaste! 🙏 Welcome to our store. How can I help you today?")
-  const [threshold, setThreshold] = useState(70)
   const [settingsId, setSettingsId] = useState<string | null>(null)
+  const [aiEnabled, setAiEnabled] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
+  const canEdit = role === "admin"
+  const isServices = sellsServices(merchantTypes(merchant)) && !sellsProducts(merchantTypes(merchant))
+  const category = primaryCategory(merchantTypes(merchant))
+  const [ready, setReady] = useState<{ channel: boolean; payment: boolean; products: number } | null>(null)
   useEffect(() => {
-    fetchSettings()
-  }, [merchant])
-
-  const fetchSettings = async () => {
     if (!merchant) return
-    const { data: settings } = await supabase
-      .from("merchant_settings")
-      .select("*")
-      .eq("merchant_id", merchant.id)
-      .single()
+    Promise.all([
+      supabase.from("integrations").select("platform, is_active").eq("merchant_id", merchant.id),
+      supabase.from("payment_credentials").select("is_active, is_connected").eq("merchant_id", merchant.id),
+      supabase.from("products").select("id", { count: "exact", head: true }).eq("merchant_id", merchant.id).eq("in_stock", true),
+    ]).then(([i, p, pr]) => setReady({
+      channel: (i.data || []).some((x: any) => x.is_active !== false),
+      payment: (p.data || []).some((x: any) => x.is_active && x.is_connected),
+      products: pr.count || 0,
+    }))
+  }, [merchant, supabase])
 
-    if (settings) {
-      setSettingsId(settings.id)
-      try {
-        const parsed = JSON.parse(settings.ai_system_prompt || "{}")
-        setHours(parsed.hours || "")
-        setDelivery(parsed.delivery || "")
-        setPayments(Array.isArray(parsed.payments) ? parsed.payments : (typeof parsed.payments === 'string' ? parsed.payments.split(',').map((s:string) => s.trim()).filter(Boolean) : []))
-        setExtra(parsed.extra || "")
-        
-        const cat = parsed.businessCategory || ""
-        const predefinedCategories = ["Clothing & Apparel", "Electronics & Tech", "Groceries & Food", "Beauty & Cosmetics", "Home & Furniture", "Other", ""]
-        if (!predefinedCategories.includes(cat)) {
-          setBusinessCategory("Other")
-          setOtherCategory(cat)
-        } else {
-          setBusinessCategory(cat)
-        }
-        
-        setDeliveryTime(parsed.deliveryTime || "")
-        setReturnPolicy(parsed.returnPolicy || "")
-        setCodEnabled(!!parsed.codEnabled)
-        setDays(parsed.days || "")
-      } catch(e) {
-        setExtra(settings.ai_system_prompt || "")
-      }
-      setGreeting(settings.default_reply_message || greeting)
-      setThreshold(Math.round((settings.ai_confidence_threshold || 0.7) * 100))
-    }
-  }
+  const load = useCallback(async () => {
+    if (!merchant) return
+    const { data, error } = await supabase.from("merchant_settings").select("id, ai_system_prompt, ai_enabled").eq("merchant_id", merchant.id).maybeSingle()
+    if (error) toast.error("Couldn't load AI settings.")
+    const p = parseStoreProfile(data?.ai_system_prompt)
+    setOtherCategory("")
+    setProfile(p)
+    setInitial(JSON.stringify({ p, other: "" }))
+    setSettingsId(data?.id || null)
+    setAiEnabled(data?.ai_enabled !== false)
+  }, [merchant, supabase])
 
-  const handleSave = async () => {
-    if (!settingsId && !merchant) return
+  useEffect(() => { load() }, [load])
+
+  const dirty = profile ? JSON.stringify({ p: profile, other: otherCategory }) !== initial : false
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+
+  const set = <K extends keyof StoreProfile>(k: K, v: StoreProfile[K]) => setProfile((p) => (p ? { ...p, [k]: v } : p))
+
+  const save = async () => {
+    if (!profile || !merchant) return
     setSaving(true)
-
-    const promptStr = JSON.stringify({ 
-      hours,
-      days,
-      delivery, 
-      payments, 
-      extra,
-      businessCategory: businessCategory === 'Other' && otherCategory.trim() ? otherCategory.trim() : businessCategory,
-      deliveryTime,
-      returnPolicy,
-      codEnabled
-    })
-
-    if (settingsId) {
-      await supabase.from("merchant_settings").update({
-        ai_system_prompt: promptStr,
-        default_reply_message: greeting,
-        ai_confidence_threshold: threshold / 100,
-      }).eq("id", settingsId)
-    } else if (merchant) {
-      const { data } = await supabase.from("merchant_settings").insert({
-        merchant_id: merchant.id,
-        ai_system_prompt: promptStr,
-        default_reply_message: greeting,
-        ai_confidence_threshold: threshold / 100,
-      }).select().single()
-      if (data) setSettingsId(data.id)
+    // Re-read the latest automations so saving here never overwrites changes made on the Automations page.
+    const { data: latest } = await supabase.from("merchant_settings").select("ai_system_prompt").eq("merchant_id", merchant.id).maybeSingle()
+    // Only this page's fields change; automations, payment QR and onboarding choices are kept as stored.
+    const latestProfile = parseStoreProfile(latest?.ai_system_prompt)
+    const toSave: StoreProfile = {
+      ...latestProfile,
+      businessCategory: categoryLabel(category),
+      about: profile.about, location: profile.location, sizeGuide: profile.sizeGuide, checkInOut: profile.checkInOut, amenities: profile.amenities,
+      days: profile.days, hours: profile.hours, delivery: profile.delivery, deliveryTime: profile.deliveryTime,
+      payments: profile.payments, codEnabled: profile.codEnabled, returnPolicy: profile.returnPolicy, extra: profile.extra,
+      services: profile.services, fees: profile.fees, bookingProcess: profile.bookingProcess,
     }
-
+    const payload = { ai_system_prompt: serializeStoreProfile(toSave), updated_at: new Date().toISOString() }
+    const { data, error } = settingsId
+      ? await supabase.from("merchant_settings").update(payload).eq("id", settingsId).select("id").maybeSingle()
+      : await supabase.from("merchant_settings").insert({ merchant_id: merchant.id, ...payload }).select("id").maybeSingle()
     setSaving(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
+    if (error || !data) return toast.error(error?.message?.includes("security") || error?.message?.includes("permission") ? "Only the store admin can change AI settings." : "Couldn't save. Please try again.")
+    setSettingsId(data.id)
+    setInitial(JSON.stringify({ p: profile, other: otherCategory }))
+    toast.success("Saved. Torcia AI uses these details from the next message.")
   }
+
+  if (!profile || !merchant) {
+    return <div className="mx-auto max-w-5xl space-y-6"><PageHeaderSkeleton /><Bone className="h-[520px] w-full rounded-[24px]" /></div>
+  }
+
+  const field = "w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-[14px] text-slate-800 transition focus:border-[#6366F1] focus:bg-white focus:outline-none focus:ring-4 focus:ring-indigo-50 disabled:opacity-60"
+  const label = "mb-2 flex items-center gap-2 text-[13px] font-bold text-slate-700"
 
   return (
-    <div className="max-w-6xl mx-auto pb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      {/* Header */}
-      <div className="flex items-end justify-between mb-10">
+    <div className="mx-auto max-w-5xl pb-16">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[32px] font-bold text-slate-900 tracking-tight flex items-center gap-3">
-            <img src="/torcia-icon.png" alt="Torcia AI" className="w-8 h-8 object-contain" />
-            Torcia AI
+          <h1 className="flex items-center gap-3 text-[28px] font-bold tracking-tight text-slate-900">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/torcia-icon.png" alt="" className="h-8 w-8 object-contain" /> Torcia AI
           </h1>
-          <p className="text-[15px] text-slate-500 mt-1">Configure your AI assistant's personality, knowledge, and behavior</p>
+          <p className="mt-1 text-[14px] text-slate-500">Tell the AI about your store. It answers customers, takes orders and sends payment QRs using these details.</p>
         </div>
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className={`flex items-center gap-2 px-6 py-3 rounded-[16px] text-[14px] font-bold transition-all shadow-md ${
-            saved
-              ? "bg-emerald-500 text-white shadow-emerald-500/20"
-              : "bg-[#6366F1] hover:bg-indigo-600 text-white shadow-indigo-500/20"
-          } disabled:opacity-50`}
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? "✓ Saved!" : <><Save className="w-4 h-4" /> Save Changes</>}
-        </button>
+        {canEdit && (
+          <button onClick={save} disabled={saving || !dirty}
+            className="flex items-center gap-2 rounded-2xl bg-[#6366F1] px-5 py-3 text-[14px] font-bold text-white shadow-md shadow-indigo-500/20 transition hover:bg-indigo-600 disabled:opacity-50">
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {dirty ? "Save changes" : "Saved"}
+          </button>
+        )}
       </div>
 
-      <div className="w-full mt-8">
-        <div className="space-y-6">
-          {/* System Prompt Form */}
-          <div className="rounded-[24px] bg-white border border-slate-100 overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
-            <div className="p-6 border-b border-slate-100 bg-gradient-to-r from-indigo-50/50 to-violet-50/50">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-[16px] bg-[#6366F1] flex items-center justify-center shadow-sm shadow-indigo-500/20">
-                  <Bot className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h2 className="text-[16px] font-bold text-slate-900">AI Instructions</h2>
-                  <p className="text-[13px] text-slate-500">Provide the details necessary for the AI to give perfect results</p>
-                </div>
-              </div>
+      <div className={cn("mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-4", aiEnabled ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50")}>
+        <p className={cn("flex items-center gap-2 text-[13px] font-semibold", aiEnabled ? "text-emerald-800" : "text-amber-800")}>
+          <Power className="h-4 w-4" /> {aiEnabled ? "Torcia AI is replying to customers." : "Torcia AI is switched off. New messages go to your inbox for a person to answer."}
+        </p>
+        <Link href="/dashboard/automations" className="flex items-center gap-1 text-[12px] font-bold text-[#6366F1] hover:underline"><Zap className="h-3.5 w-3.5" /> Automations</Link>
+      </div>
+
+      {ready && (() => {
+        const kyc = merchant.kyc_status as string | undefined
+        const items = [
+          { ok: !kyc || kyc === "approved", label: "Business verified", href: "/dashboard/settings?tab=verification", fix: kyc === "pending" ? "Under review" : "Verify" },
+          { ok: ready.channel, label: "A channel connected (WhatsApp, Instagram or Messenger)", href: "/dashboard/inbox", fix: "Connect" },
+          isServices
+            ? { ok: profile.services.trim().length >= 20, label: "Services described below", href: "#services", fix: "Add" }
+            : { ok: ready.products > 0, label: `Products available (${ready.products})`, href: "/dashboard/products/new", fix: "Add product" },
+          ...(isServices ? [] : [{ ok: ready.payment, label: "Payment account collecting (NepalPay or Fonepay)", href: "/dashboard/payment-setup", fix: "Set up" }]),
+          { ok: aiEnabled, label: "Torcia AI switched on", href: "/dashboard/automations", fix: "Turn on" },
+        ]
+        const done = items.filter((i) => i.ok).length
+        return (
+          <div className="mb-6 rounded-[24px] border border-slate-100 bg-white p-6 shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[15px] font-bold text-slate-900">Ready to go live</h2>
+              <span className={cn("text-[12px] font-bold", done === items.length ? "text-emerald-600" : "text-amber-600")}>{done}/{items.length} done</span>
             </div>
-            <div className="p-6 space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><Tag className="w-4 h-4 text-[#6366F1]" /> Business Category</label>
-                  <div className={`grid gap-3 transition-all ${businessCategory === 'Other' ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                    <select
-                      value={businessCategory}
-                      onChange={(e) => setBusinessCategory(e.target.value)}
-                      className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all appearance-none"
-                    >
-                      <option value="">Select a category</option>
-                      <option value="Clothing & Apparel">Clothing & Apparel</option>
-                      <option value="Electronics & Tech">Electronics & Tech</option>
-                      <option value="Groceries & Food">Groceries & Food</option>
-                      <option value="Beauty & Cosmetics">Beauty & Cosmetics</option>
-                      <option value="Home & Furniture">Home & Furniture</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    {businessCategory === 'Other' && (
-                      <input
-                        value={otherCategory}
-                        onChange={(e) => setOtherCategory(e.target.value)}
-                        placeholder="Specify category..."
-                        className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all animate-in fade-in zoom-in-95"
-                      />
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><Clock className="w-4 h-4 text-[#6366F1]" /> Store Opening Hours & Days</label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <input
-                      value={days}
-                      onChange={(e) => setDays(e.target.value)}
-                      placeholder="Days (e.g. Sun-Fri)"
-                      className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all"
-                    />
-                    <input
-                      value={hours}
-                      onChange={(e) => setHours(e.target.value)}
-                      placeholder="Hours (e.g. 10 AM to 8 PM)"
-                      className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all"
-                    />
-                  </div>
-                </div>
-              </div>
+            <ul className="space-y-2">
+              {items.map((i) => (
+                <li key={i.label} className="flex items-center justify-between gap-3 text-[13px]">
+                  <span className={cn("flex items-center gap-2", i.ok ? "text-slate-400" : "text-slate-700")}>
+                    <span className={cn("flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold", i.ok ? "bg-emerald-100 text-emerald-600" : "bg-slate-100 text-slate-400")}>{i.ok ? "✓" : "•"}</span>{i.label}
+                  </span>
+                  {!i.ok && <Link href={i.href} className="shrink-0 rounded-lg bg-[#F3E8FF] px-2.5 py-1 text-[12px] font-bold text-[#6366F1] hover:bg-indigo-100">{i.fix}</Link>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
+      })()}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><MapPin className="w-4 h-4 text-[#6366F1]" /> Delivery Coverage</label>
-                  <input
-                    value={delivery}
-                    onChange={(e) => setDelivery(e.target.value)}
-                    placeholder="e.g. Inside Kathmandu Valley only"
-                    className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all"
-                  />
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><Package className="w-4 h-4 text-[#6366F1]" /> Standard Delivery Time</label>
-                  <select
-                    value={deliveryTime}
-                    onChange={(e) => setDeliveryTime(e.target.value)}
-                    className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all appearance-none"
-                  >
-                    <option value="">Select delivery time</option>
-                    <option value="Same Day">Same Day</option>
-                    <option value="1-2 Days">1-2 Days</option>
-                    <option value="3-5 Days">3-5 Days</option>
-                    <option value="1 Week">1 Week</option>
-                  </select>
-                </div>
-              </div>
+      <fieldset disabled={!canEdit} className="space-y-6">
+        <div className="overflow-hidden rounded-[24px] border border-slate-100 bg-white shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+          <div className="flex items-center gap-4 border-b border-slate-100 bg-gradient-to-r from-indigo-50/50 to-violet-50/50 p-6">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#6366F1] shadow-sm"><Bot className="h-6 w-6 text-white" /></div>
+            <div><h2 className="text-[16px] font-bold text-slate-900">{isServices ? "Business profile" : "Store profile"}</h2><p className="text-[13px] text-slate-500">{isServices ? "The AI answers clients and collects bookings using these details." : "The more accurate this is, the better the AI's answers."}</p></div>
+          </div>
+          <div className="space-y-5 p-6">
+            <p className="text-[12px] text-slate-500">Category: <b className="text-slate-700">{categoryLabel(category)}</b> · change it in <Link href="/dashboard/settings" className="font-semibold text-[#6366F1]">Account settings</Link>.</p>
+            <div id="services" className="scroll-mt-24"><AssistantFields category={category} profile={profile} set={set} disabled={!canEdit} /></div>
+            <p className="flex items-center gap-1.5 text-[12px] font-medium text-slate-500"><Globe className="h-3.5 w-3.5 text-indigo-500" /> The AI reads your <Link href="/dashboard/products" className="font-semibold text-[#6366F1]">Products</Link> for prices and stock automatically.</p>
+          </div>
+        </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><CreditCard className="w-4 h-4 text-[#6366F1]" /> Accepted Payment Methods</label>
-                  <div className="flex flex-wrap gap-2">
-                    {["NepalPay QR", "eSewa", "Khalti", "Bank Transfer"].map(method => (
-                      <button
-                        key={method}
-                        onClick={() => {
-                          setPayments(prev => 
-                            prev.includes(method) ? prev.filter(m => m !== method) : [...prev, method]
-                          )
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all flex items-center gap-1.5 ${
-                          payments.includes(method) 
-                            ? "bg-indigo-50 text-indigo-700 border border-indigo-200" 
-                            : "bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100"
-                        }`}
-                      >
-                        {payments.includes(method) ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
-                        {method}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><RefreshCw className="w-4 h-4 text-[#6366F1]" /> Return & Exchange Policy</label>
-                  <select
-                    value={returnPolicy}
-                    onChange={(e) => setReturnPolicy(e.target.value)}
-                    className="w-full px-5 py-3.5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all appearance-none"
-                  >
-                    <option value="">Select policy</option>
-                    <option value="No Returns">No Returns</option>
-                    <option value="Exchange Only (3 Days)">Exchange Only (3 Days)</option>
-                    <option value="7-Day Return">7-Day Return</option>
-                    <option value="14-Day Return">14-Day Return</option>
-                    <option value="30-Day Return">30-Day Return</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="flex items-center gap-3 p-4 rounded-[16px] bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-all">
-                  <div className="flex-1">
-                    <span className="text-[14px] font-bold text-slate-900 block">Cash on Delivery (COD)</span>
-                    <span className="text-[12px] text-slate-500">Allow customers to pay when they receive their order</span>
-                  </div>
-                  <div className={`relative w-12 h-6 rounded-full transition-colors ${codEnabled ? 'bg-emerald-500' : 'bg-slate-300'}`}>
-                    <div className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${codEnabled ? 'translate-x-6' : ''}`} />
-                  </div>
-                  <input 
-                    type="checkbox" 
-                    className="hidden" 
-                    checked={codEnabled} 
-                    onChange={(e) => setCodEnabled(e.target.checked)} 
-                  />
-                </label>
-              </div>
-              <div>
-                <label className="flex items-center gap-2 text-[13px] font-bold text-slate-700 mb-2"><ListTodo className="w-4 h-4 text-[#6366F1]" /> Other AI Instructions</label>
-                <textarea
-                  value={extra}
-                  onChange={(e) => setExtra(e.target.value)}
-                  className="w-full h-32 p-5 rounded-[16px] bg-slate-50 border border-slate-200 text-[14px] text-slate-800 leading-relaxed focus:outline-none focus:border-[#6366F1] focus:ring-4 focus:ring-indigo-50 transition-all resize-none"
-                  placeholder="Tone of voice, special rules, language preferences..."
-                />
-              </div>
-              <p className="text-[12px] text-slate-500 flex items-center gap-1.5 font-medium">
-                <Globe className="w-3.5 h-3.5 text-indigo-500" /> The AI automatically accesses your Products catalog for pricing info
-              </p>
+        {tier?.vision_ai_enabled && (
+          <div className="flex items-center gap-4 rounded-[24px] border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-6">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-amber-100"><Eye className="h-6 w-6 text-amber-500" /></div>
+            <div>
+              <h3 className="text-[15px] font-bold text-slate-900">Vision AI is on</h3>
+              <p className="mt-1 text-[13px] leading-relaxed text-slate-600">Customers can send photos and the AI matches them to your catalog. Payment screenshots are flagged for you to check, never auto-accepted.</p>
             </div>
           </div>
-
-          {/* Vision AI Info */}
-          {tier?.vision_ai_enabled && (
-            <div className="rounded-[24px] bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 p-6 shadow-sm">
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-[16px] bg-amber-100 flex items-center justify-center shrink-0">
-                  <Eye className="w-6 h-6 text-amber-500" />
-                </div>
-                <div>
-                  <h3 className="text-[15px] font-bold text-slate-900">Vision AI Enabled</h3>
-                  <p className="text-[13px] text-slate-600 mt-1 leading-relaxed">
-                    Your Pro plan includes Vision AI (gemma-3n). The AI can analyze product screenshots sent by customers and match them to your catalog.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+        )}
+      </fieldset>
+      {!canEdit && <p className="mt-4 text-center text-[12px] text-slate-500">Only the store admin can change these settings.</p>}
     </div>
   )
 }

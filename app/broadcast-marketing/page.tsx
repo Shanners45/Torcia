@@ -2,6 +2,7 @@ import { Header } from "@/components/landing/header"
 import { Footer } from "@/components/landing/footer"
 import { Megaphone, Target, BarChart3, MessageCircle, Check } from "lucide-react"
 import Link from "next/link"
+import { BroadcastExtras } from "@/components/landing/page-content"
 
 export default function BroadcastMessagingPage() {
   return (
@@ -133,6 +134,7 @@ export default function BroadcastMessagingPage() {
           </div>
         </div>
 
+        <div className="mt-32"><BroadcastExtras /></div>
       </div>
 
       <Footer />

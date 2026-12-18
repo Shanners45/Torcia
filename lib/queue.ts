@@ -1,33 +1,68 @@
 import { Queue } from 'bullmq';
 import IORedis from 'ioredis';
 
-// Create a singleton Redis connection for queues
-const connection = new IORedis(process.env.REDIS_URL || 'redis://localhost:6379', {
-  maxRetriesPerRequest: null,
-});
+// Background jobs (payment checks, cart reminders) need Redis via REDIS_URL.
+// Without it, enqueueing is skipped with one warning, so a customer's order never hangs waiting
+// for a queue that doesn't exist. Production must set REDIS_URL.
+// Connect lazily: importing this module (e.g. during `next build`) must not open a connection.
+let queues: { payment: Queue; abandonedCart: Queue } | null = null
+let warned = false
 
-export const paymentQueue = new Queue('payment-verification', { connection });
-export const abandonedCartQueue = new Queue('abandoned-cart', { connection });
-
-export async function enqueuePaymentVerification(data: { qrId: string, username: string, password: string, orderId: string, merchantId: string, customerPhone: string, conversationId: string }) {
-  console.log(`[QUEUE] Enqueueing payment verification for order ${data.orderId}`);
-  await paymentQueue.add('verify', data, {
-    attempts: 20,
-    backoff: {
-      type: 'fixed',
-      delay: 15000, // 15 seconds
-    },
-    delay: 15000, // First attempt after 15 seconds
-  });
+function getQueues() {
+  const url = process.env.REDIS_URL
+  if (!url) {
+    if (!warned) {
+      warned = true
+      console.warn('[queue] REDIS_URL is not set: background payment checks and cart reminders are off.')
+    }
+    return null
+  }
+  if (!queues) {
+    const connection = new IORedis(url, { maxRetriesPerRequest: null })
+    connection.on('error', () => {}) // reported where a job is added; don't crash or flood logs
+    queues = {
+      payment: new Queue('payment-verification', { connection }),
+      abandonedCart: new Queue('abandoned-cart', { connection }),
+    }
+  }
+  return queues
 }
 
-export async function enqueueAbandonedCartCheck(data: { orderId: string, merchantId: string, customerPhone: string, conversationId: string }) {
-  console.log(`[QUEUE] Enqueueing abandoned cart check for order ${data.orderId}`);
-  // For production, use 1 hour: 60 * 60 * 1000
-  // But for testing purposes we'll use 5 minutes if a DEV env var is set, or 1 hour
-  const delayTime = process.env.NODE_ENV === 'development' ? 5 * 60 * 1000 : 60 * 60 * 1000;
-  
-  await abandonedCartQueue.add('check', data, {
-    delay: delayTime,
-  });
+/** Adds a job, but never blocks the caller for more than 5 seconds. Returns false if it wasn't queued. */
+async function addJob(queue: 'payment' | 'abandonedCart', name: string, data: object, opts: Parameters<Queue['add']>[2]) {
+  const q = getQueues()
+  if (!q) return false
+  try {
+    await Promise.race([
+      q[queue].add(name, data, opts),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Redis did not respond in 5s')), 5000)),
+    ])
+    return true
+  } catch (e: any) {
+    console.error(`[queue] Could not queue ${name}:`, e?.message)
+    return false
+  }
+}
+
+// Job data never contains bank credentials: the worker loads them (encrypted) from the database.
+export function enqueuePaymentVerification(data: { orderId: string, merchantId: string, customerPhone: string, conversationId: string | null }) {
+  return addJob('payment', 'verify', data, {
+    jobId: `verify-${data.orderId}`, // one verification job per order
+    attempts: 20,
+    backoff: { type: 'fixed', delay: 15000 },
+    delay: 15000,
+    removeOnComplete: 500,
+    removeOnFail: 1000,
+  })
+}
+
+export function enqueueAbandonedCartCheck(data: { orderId: string, merchantId: string, customerPhone: string, conversationId: string | null }) {
+  // 1 hour in production; 5 minutes in development for testing.
+  const delay = process.env.NODE_ENV === 'development' ? 5 * 60 * 1000 : 60 * 60 * 1000
+  return addJob('abandonedCart', 'check', data, {
+    jobId: `cart-${data.orderId}`,
+    delay,
+    removeOnComplete: 500,
+    removeOnFail: 1000,
+  })
 }

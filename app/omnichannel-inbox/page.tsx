@@ -3,6 +3,7 @@ import { Footer } from "@/components/landing/footer"
 import { OrbitalAnimation } from "@/components/landing/orbital-animation"
 import { MessageSquare, Users, Zap, Search, ShieldCheck, Check } from "lucide-react"
 import Link from "next/link"
+import { InboxExtras } from "@/components/landing/page-content"
 
 export default function OmnichannelInboxPage() {
   return (
@@ -24,7 +25,7 @@ export default function OmnichannelInboxPage() {
             </p>
             <div className="flex items-center justify-center gap-4">
               <Link href="/auth/signup" className="px-8 py-4 bg-slate-900 text-white rounded-full font-semibold hover:bg-slate-800 transition-all shadow-lg hover:shadow-xl">
-                Start your free trial
+                Start free
               </Link>
               <Link href="/#pricing" className="px-8 py-4 bg-white text-slate-700 border border-slate-200 rounded-full font-semibold hover:bg-slate-50 transition-all">
                 View Pricing
@@ -79,6 +80,8 @@ export default function OmnichannelInboxPage() {
             ))}
           </div>
         </div>
+
+        <InboxExtras />
 
         {/* Statistics Section */}
         <div className="max-w-6xl mx-auto px-6 mb-16 mt-8">

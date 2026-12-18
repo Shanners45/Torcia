@@ -35,14 +35,14 @@ export function TorciaAIFlow() {
     {
       icon: Bot,
       title: "Torcia AI Replies instantly",
-      desc: '"Namaste! Yesko Rs. 1500 ho. KTM ma delivery free cha. Order garne ho?" - Our AI understands Romanized Nepali perfectly, maintains your brand tone, and acts as your personalized 24/7 sales agent. It answers FAQs and drives sales.',
+      desc: 'Torcia AI replies in the language your customer writes in, including mixed and romanised writing, keeps your brand tone, and answers only from your products and store policies.',
       color: "bg-purple-50 text-purple-600",
       borderColor: "border-purple-200"
     },
     {
       icon: QrCode,
-      title: "Auto-generates NepalPay QR",
-      desc: "Once the customer confirms, Torcia automatically generates a dynamic NepalPay / FonePay QR code directly in the chat. No more manually taking screenshots of your QR code.",
+      title: "Sends a payment QR for the exact amount",
+      desc: "Once the customer confirms, Torcia sends a QR for the exact total. The payment is verified automatically and the order is marked paid, ready for doorstep delivery.",
       color: "bg-emerald-50 text-emerald-600",
       borderColor: "border-emerald-200"
     },
@@ -57,8 +57,8 @@ export function TorciaAIFlow() {
 
   const faqs = [
     { q: "Do I need technical knowledge to set this up?", a: "Not at all. You simply connect your social media accounts and upload your products. Torcia learns your catalog automatically and starts selling within minutes." },
-    { q: "Can Torcia really speak Nepali properly?", a: "Yes, Torcia is specifically trained on colloquial Romanized Nepali (Nepanglish). It understands local context, slang, and pricing queries effortlessly." },
-    { q: "How are the payments handled securely?", a: "Torcia dynamically generates secure NepalPay and FonePay QR codes. Payments are routed directly to your bank account with zero middleman holding your funds." },
+    { q: "Which languages does Torcia speak?", a: "Torcia AI replies in the customer's language, including English, Hindi and Nepali, and understands romanised and mixed writing." },
+    { q: "How are payments kept safe?", a: "Money goes straight from your customer to your own account; Torcia never holds it. Every payment is verified automatically before an order is marked paid." },
   ]
 
   return (
@@ -72,7 +72,7 @@ export function TorciaAIFlow() {
             <span className="text-sm font-bold text-indigo-700 uppercase tracking-widest">Meet Torcia AI</span>
           </div>
           <h3 className="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-tight mb-6">
-            Fluent in Nepanglish & Sales.
+            Fluent in your customers' language.
           </h3>
           <p className="text-lg text-slate-600 font-light mb-8">
             Torcia acts as your ultimate automated shopkeeper. It saves merchants an average of <span className="font-semibold text-slate-800">4-5 hours daily</span> by handling repetitive inquiries, managing stock, and collecting payments fully automatically.
@@ -89,7 +89,7 @@ export function TorciaAIFlow() {
             </div>
             <div className="flex items-center gap-2 text-slate-700">
               <MessageSquare className="w-5 h-5 text-emerald-600" />
-              <span className="font-medium">Nepanglish Support</span>
+              <span className="font-medium">Multilingual replies</span>
             </div>
           </div>
         </div>
@@ -151,7 +151,7 @@ export function TorciaAIFlow() {
                     <Plus className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 transition-colors" />
                   </div>
                 </summary>
-                <div className="mt-4 text-slate-600 text-sm leading-relaxed pr-8 border-t border-slate-100 pt-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                <div className="mt-4 text-slate-600 text-sm leading-relaxed pr-8 border-t border-slate-100 pt-4 focus-in">
                   {faq.a}
                 </div>
               </details>

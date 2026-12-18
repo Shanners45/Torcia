@@ -1,14 +1,21 @@
 "use client"
 
+import { cn, formatMoney } from "@/lib/utils"
 import { useState, useEffect } from "react"
 import { Ticket, Plus, Loader2, Package, CheckCircle2, ShieldCheck } from "lucide-react"
+import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { useMerchant } from "@/lib/merchant-context"
+import { PageHeaderSkeleton, TableSkeleton } from "@/components/dashboard/skeletons"
+import { Pager, PAGE_SIZE, pageRange, safeSearch } from "@/components/dashboard/pager"
+import { Badge, EmptyState, PageHeader, Panel, PanelHead, SearchInput, Segmented, StatCard, Toolbar, btn, table } from "@/components/dashboard/kit"
 
 export default function GiftCodesPage() {
   const supabase = createClient()
   const { merchant } = useMerchant()
   const [products, setProducts] = useState<any[]>([])
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [selectedProduct, setSelectedProduct] = useState<any>(null)
   const [showModal, setShowModal] = useState(false)
@@ -16,28 +23,36 @@ export default function GiftCodesPage() {
   const [saving, setSaving] = useState(false)
   const [stats, setStats] = useState<Record<string, { available: number, total: number }>>({})
 
+  const [search, setSearch] = useState("")
+  const [q, setQ] = useState("")
+  const [kind, setKind] = useState<"digital" | "all">("digital")
+  useEffect(() => { const t = setTimeout(() => { setQ(search); setPage(1) }, 300); return () => clearTimeout(t) }, [search])
+  useEffect(() => { setPage(1) }, [kind])
+
   useEffect(() => {
     if (merchant) {
       fetchProducts()
     }
-  }, [merchant])
+  }, [merchant, page, q, kind]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchProducts = async () => {
     // Only digital products or all products for digital store
-    const { data: prodData } = await supabase
-      .from("products")
-      .select("*")
-      .eq("merchant_id", merchant?.id)
-      .order("created_at", { ascending: false })
+    let query = supabase.from("products").select("*", { count: "exact" }).eq("merchant_id", merchant?.id)
+    if (kind === "digital") query = query.eq("is_digital", true)
+    const term = safeSearch(q)
+    if (term) query = query.or(`name.ilike.%${term}%,product_tag.ilike.%${term}%`)
+    const { data: prodData, count: prodCount } = await query.order("created_at", { ascending: false }).range(...pageRange(page))
 
     if (prodData) {
       setProducts(prodData)
+      setTotal(prodCount || 0)
       
       // Fetch stats
       const { data: codesData } = await supabase
         .from("gift_codes")
         .select("product_id, status")
         .eq("merchant_id", merchant?.id)
+        .in("product_id", prodData.map((p) => p.id))
         
       const newStats: Record<string, { available: number, total: number }> = {}
       prodData.forEach(p => {
@@ -80,7 +95,7 @@ export default function GiftCodesPage() {
         setShowModal(false)
         await fetchProducts()
       } else {
-        alert("Failed to save codes.")
+        toast.error("Couldn't save the codes. Please try again.")
       }
     } catch (e) {
       console.error(e)
@@ -90,80 +105,69 @@ export default function GiftCodesPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex h-[calc(100vh-7rem)] items-center justify-center">
-        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
-      </div>
-    )
+    return <div className="space-y-6"><PageHeaderSkeleton /><TableSkeleton rows={6} cols={4} /></div>
   }
 
+  const readyTotal = Object.values(stats).reduce((n, x) => n + x.available, 0)
+  const emptyCount = products.filter((p) => (stats[p.id]?.available || 0) === 0).length
   return (
-    <div className="max-w-6xl mx-auto pb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
-      <div className="flex items-center justify-between mb-10">
-        <div>
-          <h1 className="text-[32px] font-bold text-slate-900 tracking-tight">Digital Gift Codes</h1>
-          <p className="text-[15px] text-slate-500 mt-1">Manage encrypted inventory for your digital products</p>
-        </div>
+    <div className="mx-auto max-w-6xl space-y-5 pb-12">
+      <PageHeader title="Gift codes" description="Codes for your digital products. Torcia AI sends one to the customer as soon as the payment is confirmed. Codes are stored encrypted." />
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+        <StatCard icon={Package} label={kind === "digital" ? "Digital products" : "Products"} value={total.toLocaleString()} sub="Matching your filters" />
+        <StatCard icon={CheckCircle2} tone="green" label="Codes ready to send" value={readyTotal.toLocaleString()} sub="On this page" />
+        <StatCard icon={Ticket} tone={emptyCount ? "rose" : "slate"} label="Out of codes" value={emptyCount.toLocaleString()} sub="Products on this page with none left" />
       </div>
 
-      <div className="bg-white rounded-[24px] border border-slate-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] overflow-hidden">
+      <Toolbar>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search product name or tag" />
+        <Segmented value={kind} onChange={setKind} options={[{ value: "digital", label: "Digital products" }, { value: "all", label: "All products" }]} />
+      </Toolbar>
+
+      <Panel>
+        <PanelHead icon={ShieldCheck} title={`${total.toLocaleString()} product${total === 1 ? "" : "s"}`} right="Codes are encrypted at rest" />
         {products.length === 0 ? (
-          <div className="text-center py-20">
-            <Package className="w-12 h-12 text-slate-300 mx-auto mb-4" />
-            <h3 className="text-[16px] font-bold text-slate-900">No products found</h3>
-            <p className="text-[14px] text-slate-500 mt-1">Create a product first in the Products tab.</p>
-          </div>
+          <EmptyState icon={Package} title={q ? "No products match your search" : kind === "digital" ? "No digital products yet" : "No products yet"}
+            body={kind === "digital" ? "Mark a product as digital in Products to sell codes, or switch to All products." : "Create a product first in Products."}
+            action={kind === "digital" && !q ? <button onClick={() => setKind("all")} className={btn.secondary}>Show all products</button> : undefined} />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/50">
-                  <th className="py-4 px-6 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Product</th>
-                  <th className="py-4 px-6 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Price</th>
-                  <th className="py-4 px-6 text-[11px] font-bold text-slate-400 uppercase tracking-wider">Available Codes</th>
-                  <th className="py-4 px-6 text-[11px] font-bold text-slate-400 uppercase tracking-wider text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {products.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-4 px-6">
-                      <p className="text-[14px] font-bold text-slate-900">{p.name}</p>
-                      <p className="text-[12px] text-slate-500 font-medium">#{p.product_tag}</p>
-                    </td>
-                    <td className="py-4 px-6">
-                      <span className="text-[14px] font-bold text-slate-900">Rs. {Number(p.price).toLocaleString()}</span>
-                    </td>
-                    <td className="py-4 px-6">
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[12px] font-bold ${
-                          (stats[p.id]?.available || 0) > 0 ? "bg-emerald-50 text-emerald-600 border border-emerald-100" : "bg-rose-50 text-rose-600 border border-rose-100"
-                        }`}>
-                          {stats[p.id]?.available || 0} ready to send
-                        </span>
-                        <span className="text-[12px] text-slate-400 font-medium">
-                          / {stats[p.id]?.total || 0} total added
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-4 px-6 text-right">
-                      <button 
-                        onClick={() => { setSelectedProduct(p); setShowModal(true); }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-lg text-[13px] font-bold transition-colors"
-                      >
-                        <Plus className="w-4 h-4" /> Add Codes
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+          <div className={table.wrap}>
+            <table className={table.table}>
+              <thead><tr className={table.headRow}>
+                <th className={table.th}>Product</th><th className={table.th}>Price</th><th className={table.th}>Codes</th><th className={cn(table.th, "text-right")}><span className="sr-only">Actions</span></th>
+              </tr></thead>
+              <tbody className={table.body}>
+                {products.map((p) => {
+                  const st = stats[p.id] || { available: 0, total: 0 }
+                  return (
+                    <tr key={p.id} className={table.row}>
+                      <td className={table.td}>
+                        <p className="font-semibold text-slate-900">{p.name}</p>
+                        <p className="font-mono text-[11px] text-slate-400">#{p.product_tag}{p.is_digital ? "" : " · not marked digital"}</p>
+                      </td>
+                      <td className={cn(table.td, "font-semibold text-slate-900")}>{formatMoney(p.price)}</td>
+                      <td className={table.td}>
+                        <div className="flex items-center gap-2">
+                          <Badge dot tone={st.available > 0 ? "green" : "rose"}>{st.available} ready</Badge>
+                          <span className="text-[12px] text-slate-400">of {st.total} added</span>
+                        </div>
+                      </td>
+                      <td className={cn(table.td, "text-right")}>
+                        <button onClick={() => { setSelectedProduct(p); setShowModal(true) }} className={btn.secondary}><Plus className="h-4 w-4" /> Add codes</button>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+        <Pager page={page} total={total} pageSize={PAGE_SIZE} onPage={setPage} />
+      </Panel>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm" onClick={() => setShowModal(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 backdrop-blur-[2px]" onClick={() => setShowModal(false)}>
           <div className="w-[500px] flex flex-col bg-white rounded-[24px] shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-slate-100" onClick={(e) => e.stopPropagation()}>
             <div className="p-6 border-b border-slate-100 flex justify-between items-center">
               <div>

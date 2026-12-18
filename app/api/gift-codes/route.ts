@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createServerClient } from '@supabase/ssr'
-import { cookies } from 'next/headers'
+import { getMerchantSession, isAdminRole } from '@/lib/supabase/require-merchant'
 import { encrypt } from '@/lib/crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
@@ -12,44 +11,33 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, message: 'Invalid payload' }, { status: 400 })
     }
 
-    const cookieStore = await cookies()
-    const supabase = createServerClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-      {
-        cookies: {
-          get(name: string) { return cookieStore.get(name)?.value },
-          set(name: string, value: string, options: any) { cookieStore.set({ name, value, ...options }) },
-          remove(name: string, options: any) { cookieStore.set({ name, value: '', ...options }) },
-        },
-      }
-    )
+    const session = await getMerchantSession()
+    if (!session) return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 })
+    if (!isAdminRole(session.role)) return NextResponse.json({ success: false, message: 'Only store admins can add codes' }, { status: 403 })
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 })
+    // The store picked in the store switcher
+    const { data: merchant } = await supabaseAdmin.from('merchants').select('id, store_category, business_types').eq('id', session.merchantId).maybeSingle()
 
-    // Get merchant
-    const { data: merchants } = await supabase
-      .from('merchants')
-      .select('id, store_category')
-      .eq('user_id', user.id)
-      .limit(1)
-
-    const merchant = merchants?.[0]
-
-    if (!merchant || merchant.store_category !== 'digital') {
+    if (!merchant || (merchant.store_category !== 'digital' && !(merchant.business_types || []).includes('digital'))) {
       return NextResponse.json({ success: false, message: 'Only digital stores can add gift codes' }, { status: 403 })
     }
+    if (codes.length > 500) {
+      return NextResponse.json({ success: false, message: 'Add at most 500 codes at a time' }, { status: 400 })
+    }
+    const clean = codes.map((c: unknown) => String(c ?? '').trim()).filter((c: string) => c.length > 0 && c.length <= 200)
+    if (clean.length === 0) return NextResponse.json({ success: false, message: 'No valid codes' }, { status: 400 })
+
+    // The product must belong to this store (otherwise codes could be attached to another store's product).
+    const { data: product } = await supabaseAdmin.from('products').select('id').eq('id', productId).eq('merchant_id', merchant.id).maybeSingle()
+    if (!product) return NextResponse.json({ success: false, message: 'Product not found' }, { status: 404 })
 
     // Encrypt all codes
-    const inserts = codes.map(code => {
-      const { encryptedData, iv } = encrypt(code.trim());
-      // we'll store it as 'iv:encryptedData'
-      const storedString = `${iv}:${encryptedData}`;
+    const inserts = clean.map((code: string) => {
+      // encrypt() returns "iv:tag:ciphertext", which decrypt() reads back
       return {
         merchant_id: merchant.id,
         product_id: productId,
-        encrypted_code: storedString,
+        encrypted_code: encrypt(code),
         status: 'available'
       }
     });
@@ -59,9 +47,9 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    return NextResponse.json({ success: true, count: codes.length })
+    return NextResponse.json({ success: true, count: clean.length })
   } catch (err: any) {
     console.error('Add gift codes error:', err)
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 })
+    return NextResponse.json({ success: false, message: 'Could not add gift codes' }, { status: 500 })
   }
 }

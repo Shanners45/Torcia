@@ -1,11 +1,12 @@
 "use client"
 
+import { currencyLabel } from "@/lib/locale"
 import { useMerchant } from "@/lib/merchant-context"
 import { ArrowUpRight, ArrowDownRight, MessageSquare, ShoppingBag, TrendingUp, TrendingDown, Zap, Clock, CheckCircle, Bot } from "lucide-react"
 import Link from "next/link"
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
-import { formatNPTTime } from "@/lib/utils"
+import { formatTime } from "@/lib/utils"
 
 export default function DashboardOverviewPage() {
   const { merchant } = useMerchant()
@@ -35,78 +36,60 @@ export default function DashboardOverviewPage() {
     }
 
     const fetchStats = async () => {
-      const now = new Date()
-      // Current period: Last 30 days
-      const startOfCurrentPeriod = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
-      // Previous period: 60 days ago to 30 days ago
-      const startOfPreviousPeriod = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000).toISOString()
-      const endOfPreviousPeriod = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString()
+      const now = Date.now()
+      const cur = new Date(now - 30 * 86_400_000).toISOString()
+      const prev = new Date(now - 60 * 86_400_000).toISOString()
+      const PAID = ["paid", "processing", "shipped", "delivered"]
+      const sum = (rows: { amount: number | string | null }[] | null) => (rows || []).reduce((a, r) => a + (Number(r.amount) || 0), 0)
+      const m = merchant.id
 
-      // 1. Total Revenue
-      const { data: revDataCur } = await supabase.from('orders').select('amount').eq('merchant_id', merchant.id).eq('status', 'delivered').gte('created_at', startOfCurrentPeriod)
-      const revCur = revDataCur?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0
-      setTotalRevenue(revCur)
+      // Counts use head-only queries: nothing but the number travels over the network.
+      const [revCur, revPrev, chatsCur, chatsPrev, aiReplies, qrOrders, active, escalated, oos] = await Promise.all([
+        supabase.from("orders").select("amount").eq("merchant_id", m).in("status", PAID).gte("created_at", cur).limit(20000),
+        supabase.from("orders").select("amount").eq("merchant_id", m).in("status", PAID).gte("created_at", prev).lt("created_at", cur).limit(20000),
+        supabase.from("conversations").select("id", { count: "exact", head: true }).eq("merchant_id", m).gte("created_at", cur),
+        supabase.from("conversations").select("id", { count: "exact", head: true }).eq("merchant_id", m).gte("created_at", prev).lt("created_at", cur),
+        supabase.from("messages").select("id", { count: "exact", head: true }).eq("merchant_id", m).eq("is_ai_generated", true).gte("created_at", cur),
+        supabase.from("orders").select("id", { count: "exact", head: true }).eq("merchant_id", m).gte("created_at", cur).not("payment_method", "is", null),
+        supabase.from("orders").select("id", { count: "exact", head: true }).eq("merchant_id", m).in("status", ["pending_payment", "paid", "processing", "shipped"]),
+        supabase.from("conversations").select("id", { count: "exact", head: true }).eq("merchant_id", m).eq("status", "escalated"),
+        supabase.from("products").select("id", { count: "exact", head: true }).eq("merchant_id", m).eq("in_stock", false),
+      ])
 
-      const { data: revDataPrev } = await supabase.from('orders').select('amount').eq('merchant_id', merchant.id).eq('status', 'delivered').gte('created_at', startOfPreviousPeriod).lte('created_at', endOfPreviousPeriod)
-      const revPrev = revDataPrev?.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) || 0
-      setRevenueChange(revPrev > 0 ? ((revCur - revPrev) / revPrev) * 100 : (revCur > 0 ? 100 : 0))
+      const rc = sum(revCur.data as any), rp = sum(revPrev.data as any)
+      setTotalRevenue(rc)
+      setRevenueChange(rp > 0 ? ((rc - rp) / rp) * 100 : rc > 0 ? 100 : 0)
+      const cc = chatsCur.count || 0, cp = chatsPrev.count || 0
+      setAiHandledChats(cc)
+      setChatsChange(cp > 0 ? ((cc - cp) / cp) * 100 : cc > 0 ? 100 : 0)
 
-      // 2. AI Handled Chats (All conversations in the last 30 days)
-      const { count: chatsCur } = await supabase.from('conversations').select('*', { count: 'exact', head: true }).eq('merchant_id', merchant.id).gte('created_at', startOfCurrentPeriod)
-      setAiHandledChats(chatsCur || 0)
+      // Rough time saved: ~25s per AI reply and ~2 min per order the AI took end to end.
+      const seconds = (aiReplies.count || 0) * 25 + (qrOrders.count || 0) * 120
+      const h = Math.floor(seconds / 3600), mins = Math.floor((seconds % 3600) / 60)
+      setTimeSavedText(h > 0 ? `${h}h ${mins}m saved` : `${mins}m saved`)
 
-      const { count: chatsPrev } = await supabase.from('conversations').select('*', { count: 'exact', head: true }).eq('merchant_id', merchant.id).gte('created_at', startOfPreviousPeriod).lte('created_at', endOfPreviousPeriod)
-      setChatsChange(chatsPrev && chatsPrev > 0 ? (((chatsCur || 0) - chatsPrev) / chatsPrev) * 100 : ((chatsCur || 0) > 0 ? 100 : 0))
-
-      // 3. Time Saved Calculation
-      const { data: aiMessages } = await supabase.from('messages').select('content').eq('merchant_id', merchant.id).eq('is_ai_generated', true).gte('created_at', startOfCurrentPeriod)
-      const totalAiMessages = aiMessages?.length || 0
-      let qrCount = 0
-      if (aiMessages) {
-        aiMessages.forEach(msg => {
-          if (msg.content?.includes('[QR Code Sent]')) qrCount++
-        })
-      }
-      const { data: verifiedOrders } = await supabase.from('orders').select('id').eq('merchant_id', merchant.id).ilike('notes', '%Payment verified via Vision AI%').gte('created_at', startOfCurrentPeriod)
-      
-      const replyTime = totalAiMessages * 25
-      const qrTime = qrCount * 60
-      const verificationTime = (verifiedOrders?.length || 0) * 45
-      const totalSecondsSaved = replyTime + qrTime + verificationTime
-      const hoursSaved = Math.floor(totalSecondsSaved / 3600)
-      const minutesSaved = Math.floor((totalSecondsSaved % 3600) / 60)
-      setTimeSavedText(hoursSaved > 0 ? `${hoursSaved}h ${minutesSaved}m saved` : `${minutesSaved}m saved`)
-
-      // Active Orders
-      const { count: ordCount } = await supabase.from('orders').select('*', { count: 'exact', head: true }).eq('merchant_id', merchant.id).neq('status', 'delivered').neq('status', 'cancelled')
-      setActiveOrders(ordCount || 0)
-
-      // Escalated Chats Count
-      const { count: escCount } = await supabase.from('conversations').select('*', { count: 'exact', head: true }).eq('merchant_id', merchant.id).eq('status', 'escalated')
-      setEscalatedChatsCount(escCount || 0)
-
-      // Out of Stock Count
-      const { count: oosCount } = await supabase.from('products').select('*', { count: 'exact', head: true }).eq('merchant_id', merchant.id).eq('in_stock', false)
-      setOutOfStockCount(oosCount || 0)
+      setActiveOrders(active.count || 0)
+      setEscalatedChatsCount(escalated.count || 0)
+      setOutOfStockCount(oos.count || 0)
     }
 
     Promise.all([fetchConvs(), fetchStats()]).then(() => {
       setLoading(false)
     })
 
-    const channelId = `dashboard_overview_conversations_${Math.random()}`
-    const sub = supabase.channel(channelId)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, () => {
-        fetchConvs()
-        fetchStats()
-      })
+    // Only this store's changes, and at most one refresh per burst of events.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const refresh = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { fetchConvs(); fetchStats() }, 800) }
+    const sub = supabase.channel(`overview_${merchant.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations', filter: `merchant_id=eq.${merchant.id}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `merchant_id=eq.${merchant.id}` }, refresh)
       .subscribe()
 
-    return () => { supabase.removeChannel(sub) }
-  }, [merchant])
+    return () => { if (timer) clearTimeout(timer); supabase.removeChannel(sub) }
+  }, [merchant]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="max-w-6xl mx-auto pb-12 animate-in fade-in slide-in-from-bottom-4 duration-700">
+    <div className="max-w-6xl mx-auto pb-12">
       {/* Header */}
       <div className="flex items-end justify-between mb-10">
         <div>
@@ -154,7 +137,7 @@ export default function DashboardOverviewPage() {
           <div className="flex items-end justify-between">
             <div className="flex flex-col">
               <span className="text-[36px] font-bold text-slate-900 tracking-tight leading-none mb-1">
-                <span className="text-[20px] text-slate-400 font-semibold mr-1">Rs.</span>{totalRevenue.toLocaleString()}
+                <span className="text-[20px] text-slate-400 font-semibold mr-1">{currencyLabel()}</span>{totalRevenue.toLocaleString()}
               </span>
               <span className="text-[13px] text-slate-500 font-medium">Last 30 days</span>
             </div>
@@ -301,7 +284,7 @@ export default function DashboardOverviewPage() {
           {liveChats.map((chat) => {
             const name = chat.contact?.name || "Customer"
             const initial = name.substring(0, 2).toUpperCase()
-            const time = formatNPTTime(chat.last_message_at)
+            const time = formatTime(chat.last_message_at)
             
             return (
               <Link href="/dashboard/inbox" key={chat.id} className="p-5 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer group">
